@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Convolution, one step at a time</title>
+<meta name="claude:search" content="Interactive classroom explainer for the convolution operation. Slide a kernel across a 1D signal or a 2D image, watch each multiply-and-add, and compare true convolution with cross-correlation. Similar to a CNN filter demo.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f8f9fb;--card:#fff;--ink:#1b2130;--mute:#5d6678;--line:#d3d9e6;--in:#2d6cdf;--in-bg:#e3edff;--k:#c2410c;--k-bg:#ffeadb;--out:#14805a;--out-bg:#dcf5ea;--neg:#c2410c;--cell:46px;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151d;--card:#1a1f2b;--ink:#eef1f8;--mute:#a2abc0;--line:#38405a;--in:#7aa7ff;--in-bg:#1c2a4a;--k:#ff9a5c;--k-bg:#3a2417;--out:#4fd1a1;--out-bg:#143b2e;--neg:#ff9a5c;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151d;--card:#1a1f2b;--ink:#eef1f8;--mute:#a2abc0;--line:#38405a;--in:#7aa7ff;--in-bg:#1c2a4a;--k:#ff9a5c;--k-bg:#3a2417;--out:#4fd1a1;--out-bg:#143b2e;--neg:#ff9a5c;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:1.05rem;line-height:1.55}
+[hidden]{display:none!important}
+main{max-width:880px;margin:0 auto;padding:1.5rem 1.25rem 3rem}
+h1{font-size:clamp(1.7rem,4.5vw,2.4rem);line-height:1.15;margin:0 0 .5rem}
+.lede{color:var(--mute);margin:0 0 1.25rem;max-width:60ch}
+.tabs{display:flex;gap:8px;margin-bottom:1rem}
+.tabs button{font:inherit;padding:.5rem 1.1rem;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);cursor:pointer}
+.tabs button[aria-selected="true"]{border-color:var(--in);background:var(--in-bg);font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--in);outline-offset:2px}
+.opt{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin:.25rem 0 .5rem;color:var(--mute)}
+.opt label{display:flex;gap:8px;align-items:center;color:var(--ink);cursor:pointer}
+.scroll{overflow-x:auto;padding-bottom:4px}
+.row{display:flex;flex-direction:column;gap:4px;margin:12px 0}
+.lab{font-size:.88rem;color:var(--mute)}
+.cells{display:flex;gap:6px;width:max-content}
+.cell{width:var(--cell);height:var(--cell);display:grid;place-items:center;border:1.5px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:1.05rem;text-align:center;padding:0;font-variant-numeric:tabular-nums}
+input.cell{-moz-appearance:textfield}
+input.cell::-webkit-outer-spin-button,input.cell::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+button.cell{cursor:pointer}
+.cell.on{border-color:var(--in);background:var(--in-bg)}
+.cell.k{border-color:var(--k);background:var(--k-bg)}
+.cell.p{border-color:var(--k);border-style:dashed}
+.cell.y{border-color:var(--out)}
+.cell.y.cur{background:var(--out-bg);box-shadow:0 0 0 2px var(--out)}
+.cell.y.wait{border-style:dashed;color:var(--mute)}
+.shift{margin-left:calc(var(--step,0)*(var(--cell) + 6px));transition:margin-left .35s ease}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 4px}
+.btn,.chip{font:inherit;padding:.45rem .95rem;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+.btn:hover,.chip:hover{border-color:var(--in)}
+.chip[aria-pressed="true"]{border-color:var(--k);background:var(--k-bg)}
+.slider{flex:1;min-width:140px;accent-color:var(--in)}
+.calc{background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:12px 16px;font-size:1.1rem;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;font-variant-numeric:tabular-nums}
+.stage2{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center;margin:12px 0}
+.grid{display:grid;grid-template-columns:repeat(var(--n),var(--cell));gap:6px}
+.op{font-size:1.8rem;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.note{margin-top:1.75rem;color:var(--mute);max-width:64ch}
+.note strong{color:var(--ink)}
+@media (max-width:560px){:root{--cell:38px}}
+@media (prefers-reduced-motion:reduce){.shift{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<h1>Convolution, one step at a time</h1>
+<p class="lede">A small kernel slides across the input. At every stop, multiply each pair of overlapping values, add them up, and write one number to the output.</p>
+<div class="tabs" role="tablist">
+<button role="tab" id="t1" aria-selected="true">1D signal</button>
+<button role="tab" id="t2" aria-selected="false">2D image</button>
+</div>
+
+<section id="p1">
+<div class="opt"><label><input type="checkbox" id="flip1"> Flip the kernel (true convolution)</label><span>Off = cross-correlation, which is what CNN layers compute.</span></div>
+<div class="scroll"><div id="s1"></div></div>
+<div id="ctl1"></div>
+<div class="calc" id="c1" aria-live="polite"></div>
+</section>
+
+<section id="p2" hidden>
+<div class="opt"><label><input type="checkbox" id="flip2"> Flip the kernel (rotate 180°, true convolution)</label></div>
+<div class="chips" id="pre2" aria-label="Kernel presets"></div>
+<div class="stage2" id="s2"></div>
+<div id="ctl2"></div>
+<div class="calc" id="c2" aria-live="polite"></div>
+</section>
+
+<p class="note"><strong>Why it matters.</strong> The same kernel is reused at every position, so a pattern in the input produces the same response wherever it appears. In a CNN the kernel values are learned from data. Try the edge kernels, then switch the flip option and see how the output changes.</p>
+</main>
+<script>
+(function(){
+var $=function(s){return document.querySelector(s);};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
+function num(v){var n=parseFloat(v);return isFinite(n)?n:0;}
+function f(n){n=Math.round(n*100)/100;return n<0?'\u2212'+Math.abs(n):String(n);}
+function pr(v){return v<0?'('+f(v)+')':f(v);}
+function term(a,b){return pr(a)+'\u00d7'+pr(b);}
+var timers={};
+function ctrl(host,max,get,set,key){
+  var bar=el('div','ctrl');
+  function stop(){clearInterval(timers[key]);timers[key]=null;play.textContent='Play';}
+  function mk(t,fn){var b=el('button','btn',t);b.type='button';b.onclick=fn;return b;}
+  var back=mk('Back',function(){stop();set(Math.max(0,get()-1));});
+  var next=mk('Next step',function(){stop();set(Math.min(max,get()+1));});
+  var play=mk('Play',function(){
+    if(timers[key]){stop();return;}
+    if(get()>=max)set(0);
+    play.textContent='Pause';
+    timers[key]=setInterval(function(){if(get()>=max){stop();return;}set(get()+1);},1000);
+  });
+  var reset=mk('Reset',function(){stop();set(0);});
+  var sl=el('input','slider');sl.type='range';sl.min=0;sl.max=max;sl.value=0;sl.setAttribute('aria-label','Step');
+  sl.oninput=function(){stop();set(+sl.value);};
+  bar.append(back,next,play,reset,sl);host.append(bar);
+  return {sync:function(v){sl.value=v;},stop:stop};
+}
+
+var K=3,N=8,M=6;
+var xs=[0,1,3,5,3,1,0,0],ws=[1,0,-1],s1=0,flip1=false;
+var h1=$('#s1');
+function row(label){var r=el('div','row');var lab=el('div','lab',label);var c=el('div','cells');r.append(lab,c);h1.append(r);return {c:c,lab:lab};}
+var rk=row('Kernel w (edit)'),rx=row('Input x (edit)'),rw=row('Kernel, positioned'),rp=row('Products'),ry=row('Output y');
+function inp(arr,i,host,cls){var e=el('input','cell '+cls);e.type='number';e.step='any';e.value=arr[i];e.setAttribute('aria-label',(cls?'Kernel':'Input')+' value '+i);e.oninput=function(){arr[i]=num(e.value);u1();};host.append(e);return e;}
+function cell(host,c){var e=el('div',c);host.append(e);return e;}
+ws.forEach(function(_,i){inp(ws,i,rk.c,'k');});
+var xc=xs.map(function(_,i){return inp(xs,i,rx.c,'');});
+var kc=[],pc=[],yc=[],i,j;
+for(j=0;j<K;j++){kc.push(cell(rw.c,'cell k'));pc.push(cell(rp.c,'cell p'));}
+rw.c.classList.add('shift');rp.c.classList.add('shift');
+for(i=0;i<M;i++)yc.push(cell(ry.c,'cell y'));
+var c1=ctrl($('#ctl1'),M-1,function(){return s1;},function(v){s1=v;u1();},'a');
+$('#flip1').onchange=function(){flip1=this.checked;u1();};
+function u1(){
+  var kk=flip1?ws.slice().reverse():ws;
+  rw.lab.textContent=flip1?'Kernel, flipped':'Kernel, positioned';
+  xc.forEach(function(e,i){e.classList.toggle('on',i>=s1&&i<s1+K);});
+  rw.c.style.setProperty('--step',s1);rp.c.style.setProperty('--step',s1);
+  var ts=[],sum=0,y,p;
+  for(j=0;j<K;j++){p=xs[s1+j]*kk[j];sum+=p;kc[j].textContent=f(kk[j]);pc[j].textContent=f(p);ts.push(term(xs[s1+j],kk[j]));}
+  for(i=0;i<M;i++){y=0;for(j=0;j<K;j++)y+=xs[i+j]*kk[j];yc[i].textContent=i<=s1?f(y):'?';yc[i].classList.toggle('cur',i===s1);yc[i].classList.toggle('wait',i>s1);}
+  $('#c1').textContent='y['+s1+'] = '+ts.join(' + ')+' = '+f(sum);
+  c1.sync(s1);
+}
+
+var R=6,OR=4,KS=3,s2=0,flip2=false;
+var img=[];
+for(i=0;i<R;i++){img.push([]);for(j=0;j<R;j++)img[i].push(i>=1&&i<=4&&j>=1&&j<=4?5:0);}
+var ker=[[-1,0,1],[-1,0,1],[-1,0,1]];
+var PRE={'Vertical edge':[[-1,0,1],[-1,0,1],[-1,0,1]],'Horizontal edge':[[-1,-1,-1],[0,0,0],[1,1,1]],'Blur (sum)':[[1,1,1],[1,1,1],[1,1,1]],'Sharpen':[[0,-1,0],[-1,5,-1],[0,-1,0]],'Identity':[[0,0,0],[0,1,0],[0,0,0]]};
+var h2=$('#s2');
+function block(label,n){var b=el('div','blk');b.append(el('div','lab',label));var g=el('div','grid');g.style.setProperty('--n',n);b.append(g);h2.append(b);return g;}
+var gi=block('Input (click to change, shift-click to lower)',R);
+h2.append(el('div','op','\u2217'));
+var gk=block('Kernel (edit)',KS);
+h2.append(el('div','op','='));
+var go=block('Output',OR);
+var ic=[],ke=[],oc=[],r,c;
+for(r=0;r<R;r++)for(c=0;c<R;c++)(function(r,c){
+  var b=el('button','cell',String(img[r][c]));b.type='button';b.setAttribute('aria-label','Pixel row '+r+', column '+c);
+  b.onclick=function(e){img[r][c]=(img[r][c]+(e.shiftKey?9:1))%10;u2();};
+  gi.append(b);ic.push(b);
+})(r,c);
+for(r=0;r<KS;r++){ke.push([]);for(c=0;c<KS;c++)(function(r,c){
+  var e=el('input','cell k');e.type='number';e.step='any';e.value=ker[r][c];e.setAttribute('aria-label','Kernel row '+r+', column '+c);
+  e.oninput=function(){ker[r][c]=num(e.value);setChips(null);u2();};
+  gk.append(e);ke[r].push(e);
+})(r,c);}
+for(i=0;i<OR*OR;i++)oc.push(cell(go,'cell y'));
+var chips={};
+function setChips(name){Object.keys(chips).forEach(function(k){chips[k].setAttribute('aria-pressed',k===name);});}
+Object.keys(PRE).forEach(function(name){
+  var b=el('button','chip',name);b.type='button';b.setAttribute('aria-pressed',name==='Vertical edge');
+  b.onclick=function(){for(var r=0;r<KS;r++)for(var c=0;c<KS;c++){ker[r][c]=PRE[name][r][c];ke[r][c].value=ker[r][c];}setChips(name);u2();};
+  chips[name]=b;$('#pre2').append(b);
+});
+var c2=ctrl($('#ctl2'),OR*OR-1,function(){return s2;},function(v){s2=v;u2();},'b');
+$('#flip2').onchange=function(){flip2=this.checked;u2();};
+function u2(){
+  var kk=[],a,b;
+  for(a=0;a<KS;a++){kk.push([]);for(b=0;b<KS;b++)kk[a].push(flip2?ker[KS-1-a][KS-1-b]:ker[a][b]);}
+  var r0=Math.floor(s2/OR),c0=s2%OR,out=[],mx=1,y;
+  for(r=0;r<OR;r++)for(c=0;c<OR;c++){y=0;for(a=0;a<KS;a++)for(b=0;b<KS;b++)y+=img[r+a][c+b]*kk[a][b];out.push(y);mx=Math.max(mx,Math.abs(y));}
+  for(r=0;r<R;r++)for(c=0;c<R;c++){var e=ic[r*R+c];e.textContent=img[r][c];e.classList.toggle('on',r>=r0&&r<r0+KS&&c>=c0&&c<c0+KS);}
+  for(i=0;i<out.length;i++){
+    var o=oc[i];o.textContent=i<=s2?f(out[i]):'?';
+    o.classList.toggle('cur',i===s2);o.classList.toggle('wait',i>s2);
+    if(i<=s2){var pct=Math.round(Math.abs(out[i])/mx*40);o.style.background='color-mix(in srgb, '+(out[i]>=0?'var(--out)':'var(--neg)')+' '+pct+'%, var(--card))';}
+    else o.style.background='';
+  }
+  var lines=[],sum=0;
+  for(a=0;a<KS;a++){var ts=[];for(b=0;b<KS;b++){ts.push(term(img[r0+a][c0+b],kk[a][b]));sum+=img[r0+a][c0+b]*kk[a][b];}lines.push(ts.join(' + '));}
+  $('#c2').textContent='Output at row '+r0+', column '+c0+'\n  '+lines.join('\n+ ')+'\n= '+f(sum);
+  c2.sync(s2);
+}
+
+var tabs=[['#t1','#p1'],['#t2','#p2']];
+tabs.forEach(function(pair){
+  $(pair[0]).onclick=function(){
+    tabs.forEach(function(q){var on=q[0]===pair[0];$(q[0]).setAttribute('aria-selected',on);$(q[1]).hidden=!on;});
+    c1.stop();c2.stop();
+  };
+});
+u1();u2();
+})();
+</script>
+</body>
+</html>
