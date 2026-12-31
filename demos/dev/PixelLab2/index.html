@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pixel Lab: image viewer and convolution</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <div class="bar">
+    <input type="file" id="file" accept="image/*" aria-label="Open image file">
+    <input id="url" placeholder="Image web link" aria-label="Image web link">
+    <button id="load">Load link</button>
+  </div>
+  <div class="bar">
+    <button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button>
+    <button id="fit">Fit</button><button id="one">100%</button><button id="deep">Show pixel values</button>
+    <button id="orig" class="on">Original</button><button id="res">Result</button>
+    <button id="save">Download view as PNG</button>
+  </div>
+  <div id="stage"><canvas id="cv"></canvas></div>
+  <div id="status" role="status"></div>
+</main>
+<aside>
+    <label class="c"><input type="checkbox" id="chain">Apply on top of last result</label>
+  <h2>Convolution</h2>
+  <label>Predefined kernel<select id="preset"></select></label>
+  <label>Kernel size<select id="size"><option>3</option><option>5</option><option>7</option></select></label>
+  <div id="kernel"></div>
+  <div class="two">
+    <label>Divisor<input id="div" type="number" step="any" value="1"></label>
+    <label>Offset<input id="off" type="number" step="any" value="0"></label>
+  </div>
+  <label>Border handling<select id="border"><option value="rep">Replicate edge</option><option value="ref">Reflect</option><option value="zero">Zero padding</option></select></label>
+  <label class="c"><input type="checkbox" id="flip" checked>Flip kernel (true convolution)</label>
+  <label class="c"><input type="checkbox" id="gray">Convert to grayscale first</label>
+  <label class="c"><input type="checkbox" id="abs">Take absolute value</label>
+  <button id="apply">Apply kernel</button> <button id="animate">Animate</button>
+  <p><button id="pick">Select animation region</button> Drag on the image, up to 8×8 pixels.</p>
+  <p>Drag to pan, scroll or pinch to zoom. Results are rounded and clipped to 0–255.</p>
+  <h2>Histogram and threshold</h2>
+  <canvas id="hist" width="256" height="200" aria-label="Histogram with editable tone curve"></canvas>
+  <p>Grey: input. Coloured: result. Click to add a curve point, drag to move it, double-click to remove it.</p>
+  <button id="curveGo">Apply curve</button> <button id="curveReset">Reset curve</button>
+  <label>Threshold: <b id="tv">128</b><input id="th" type="range" min="0" max="255" value="128"></label>
+  <button id="binary">Make binary</button> <button id="otsu">Auto (Otsu)</button>
+  <h2>Transforms</h2>
+  <label>Operation<select id="op">
+    <optgroup label="Point, linear"><option value="invert">Invert</option><option value="stretch">Contrast stretch</option><option value="gray">Grayscale</option></optgroup>
+    <optgroup label="Point, non-linear"><option value="gamma">Gamma</option><option value="log">Log</option><option value="equal">Histogram equalisation</option></optgroup>
+    <optgroup label="Neighbourhood, non-linear"><option value="median">Median filter</option><option value="min">Minimum (erode)</option><option value="max">Maximum (dilate)</option><option value="edge">Edges: Sobel magnitude</option><option value="bedge">Edges only, binary (uses threshold)</option></optgroup>
+  </select></label>
+  <div class="two">
+    <label>Gamma<input id="gam" type="number" min="0.1" step="0.1" value="0.5"></label>
+    <label>Window<select id="win"><option value="1">3×3</option><option value="2">5×5</option></select></label>
+  </div>
+  <button id="opGo">Apply transform</button>
+</aside>
+<dialog id="anim" aria-label="Convolution animation">
+  <div class="bar">
+    <button id="play">Pause</button><button id="step">Step</button><button id="restart">Restart</button>
+    <label>Speed <input id="speed" type="range" min="1" max="20" value="3"></label>
+    <label>Channel <select id="chan"><option value="0">Red</option><option value="1">Green</option><option value="2">Blue</option></select></label>
+    <button id="close">Close</button>
+  </div>
+  <div class="views">
+    <div>Input (with border)<div class="mx" id="min"></div></div>
+    <div>Kernel as applied<div class="mx" id="mker"></div></div>
+    <div>Output<div class="mx" id="mout"></div></div>
+  </div>
+  <p id="calc"></p>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv'),ctx=cv.getContext('2d');
+let src=null,out=null,view='orig',s=1,tx=0,ty=0,W=0,H=0,note='';
+
+const make=d=>{const c=document.createElement('canvas');c.width=d.width;c.height=d.height;c.getContext('2d').putImageData(d,0,0);return{d,c}};
+const cur=()=>view==='res'&&out?out:src;
+const say=t=>{$('status').textContent=t};
+
+function setImage(img){
+  const c=document.createElement('canvas');
+  c.width=img.naturalWidth||img.width;c.height=img.naturalHeight||img.height;
+  const g=c.getContext('2d');g.drawImage(img,0,0);
+  try{src=make(g.getImageData(0,0,c.width,c.height))}
+  catch(e){say('This image could not be read. Try a smaller image, or download it and open the file.');return}
+  out=null;region=null;show('orig');fit();
+  say(`Loaded ${c.width} × ${c.height} pixels`);
+}
+function loadURL(u,fail){
+  const i=new Image();i.crossOrigin='anonymous';
+  i.onload=()=>setImage(i);i.onerror=()=>say(fail);i.src=u;
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);loadURL(u,'This file is not an image your browser can open (TIFF, for example).');e.target.value=''};
+$('load').onclick=()=>{const u=$('url').value.trim();if(u){say('Loading…');loadURL(u,'Could not load that link. Use a direct image address; if the site blocks pixel access, download the image and open the file.')}};
+$('url').onkeydown=e=>{if(e.key==='Enter')$('load').click()};
+
+function draw(){
+  const r=devicePixelRatio||1;
+  ctx.setTransform(r,0,0,r,0,0);ctx.clearRect(0,0,W,H);
+  if(!src)return;
+  const {d,c}=cur();
+  ctx.imageSmoothingEnabled=s<1;
+  const x0=Math.max(0,Math.floor(-tx/s)),y0=Math.max(0,Math.floor(-ty/s));
+  const x1=Math.min(d.width,Math.ceil((W-tx)/s)),y1=Math.min(d.height,Math.ceil((H-ty)/s));
+  if(x1<=x0||y1<=y0)return;
+  ctx.drawImage(c,x0,y0,x1-x0,y1-y0,tx+x0*s,ty+y0*s,(x1-x0)*s,(y1-y0)*s);
+  if(s>=8){
+    ctx.beginPath();ctx.strokeStyle='rgba(128,128,128,.7)';ctx.lineWidth=1;
+    for(let x=x0;x<=x1;x++){ctx.moveTo(tx+x*s,ty+y0*s);ctx.lineTo(tx+x*s,ty+y1*s)}
+    for(let y=y0;y<=y1;y++){ctx.moveTo(tx+x0*s,ty+y*s);ctx.lineTo(tx+x1*s,ty+y*s)}
+    ctx.stroke();
+  }
+  if(s>=36){
+    ctx.font=`${Math.min(14,s/5)}px ui-monospace,monospace`;ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+      const i=(y*d.width+x)*4,p=d.data;
+      const light=.299*p[i]+.587*p[i+1]+.114*p[i+2]>140||p[i+3]<100;
+      ctx.fillStyle=light?'#000':'#fff';
+      ['R','G','B'].forEach((n,k)=>ctx.fillText(`${n} ${p[i+k]}`,tx+(x+.5)*s,ty+(y+.5)*s+(k-1)*s/4));
+    }
+  }
+  if(region){ctx.strokeStyle='#e8890c';ctx.lineWidth=3;ctx.strokeRect(tx+region.x*s,ty+region.y*s,region.w*s,region.h*s)}
+}
+function zoom(f,cx=W/2,cy=H/2){
+  const n=Math.min(200,Math.max(.02,s*f));
+  tx=cx-(cx-tx)*n/s;ty=cy-(cy-ty)*n/s;s=n;draw();
+}
+function centre(n){s=n;tx=(W-src.d.width*s)/2;ty=(H-src.d.height*s)/2;draw()}
+function fit(){centre(Math.min(W/src.d.width,H/src.d.height))}
+$('zin').onclick=()=>zoom(1.5);$('zout').onclick=()=>zoom(1/1.5);
+$('fit').onclick=()=>src&&fit();$('one').onclick=()=>src&&centre(1);$('deep').onclick=()=>zoom(48/s);
+function show(v){
+  if(v==='res'&&!out){say('Apply a kernel first to see a result.');return}
+  view=v;$('orig').classList.toggle('on',v==='orig');$('res').classList.toggle('on',v==='res');draw();hist();
+}
+$('orig').onclick=()=>show('orig');$('res').onclick=()=>show('res');
+$('save').onclick=()=>{if(!src)return;const a=document.createElement('a');a.href=cur().c.toDataURL();a.download=view+'.png';a.click()};
+
+const pts=new Map();
+const at=e=>{const b=cv.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}};
+cv.onwheel=e=>{e.preventDefault();const p=at(e);zoom(Math.exp(-e.deltaY*.0015),p.x,p.y)};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));readout(at(e))};
+cv.onpointerup=cv.onpointercancel=e=>pts.delete(e.pointerId);
+cv.onpointermove=e=>{
+  const p=at(e),old=pts.get(e.pointerId);
+  if(!old){readout(p);return}
+  if(pts.size===2){
+    const q=[...pts].find(a=>a[0]!==e.pointerId)[1];
+    zoom(Math.hypot(p.x-q.x,p.y-q.y)/(Math.hypot(old.x-q.x,old.y-q.y)||1),(p.x+q.x)/2,(p.y+q.y)/2);
+  }else{tx+=p.x-old.x;ty+=p.y-old.y;draw()}
+  pts.set(e.pointerId,p);
+};
+function readout(p){
+  if(!src)return;
+  const x=Math.floor((p.x-tx)/s),y=Math.floor((p.y-ty)/s),{width,height}=src.d;
+  if(x<0||y<0||x>=width||y>=height)return;
+  const i=(y*width+x)*4,rgb=o=>[...o.d.data.slice(i,i+3)].join(', ');
+  say(`x ${x}, y ${y} (from 0) | original RGB ${rgb(src)}${out?' | result RGB '+rgb(out):''} | zoom ${Math.round(s*100)}%`);
+}
+
+const PRESETS={
+ 'Identity':[[0,0,0,0,1,0,0,0,0]],
+ 'Box blur':[[1,1,1,1,1,1,1,1,1],9],
+ 'Gaussian 3×3':[[1,2,1,2,4,2,1,2,1],16],
+ 'Gaussian 5×5':[[1,4,6,4,1,4,16,24,16,4,6,24,36,24,6,4,16,24,16,4,1,4,6,4,1],256],
+ 'Sharpen':[[0,-1,0,-1,5,-1,0,-1,0]],
+ 'Laplacian':[[0,1,0,1,-4,1,0,1,0],1,true],
+ 'Sobel x':[[-1,0,1,-2,0,2,-1,0,1],1,true],
+ 'Sobel y':[[-1,-2,-1,0,0,0,1,2,1],1,true],
+ 'Prewitt x':[[-1,0,1,-1,0,1,-1,0,1],1,true],
+ 'Emboss':[[-2,-1,0,-1,1,1,0,1,2]]
+};
+function grid(n,vals){
+  const k=$('kernel');k.style.gridTemplateColumns=`repeat(${n},1fr)`;k.innerHTML='';
+  for(let i=0;i<n*n;i++){
+    const el=document.createElement('input');el.type='number';el.step='any';
+    el.value=vals?vals[i]:(i===(n*n-1)/2?1:0);el.setAttribute('aria-label',`Row ${(i/n|0)+1}, column ${i%n+1}`);
+    el.oninput=()=>$('preset').value='Custom';k.appendChild(el);
+  }
+  $('size').value=n;
+}
+[...Object.keys(PRESETS),'Custom'].forEach(n=>$('preset').add(new Option(n)));
+$('preset').onchange=e=>{const p=PRESETS[e.target.value];if(!p)return;grid(Math.sqrt(p[0].length),p[0]);$('div').value=p[1]||1;$('off').value=0;$('abs').checked=!!p[2]};
+$('size').onchange=e=>{grid(+e.target.value);$('preset').value='Custom';$('div').value=1};
+
+function convolve(){
+  const input=$('chain').checked&&out?out.d:src.d,{width:w,height:h,data}=input;
+  const n=+$('size').value,r=n>>1;
+  let k=[...$('kernel').children].map(e=>+e.value);
+  if($('flip').checked)k=k.reverse();
+  const div=+$('div').value,off=+$('off').value,mode=$('border').value,abs=$('abs').checked;
+  if(!div){say('The divisor cannot be 0. Enter a non-zero number.');return}
+  let a=data;
+  if($('gray').checked){a=new Uint8ClampedArray(data);for(let i=0;i<a.length;i+=4)a[i]=a[i+1]=a[i+2]=.299*data[i]+.587*data[i+1]+.114*data[i+2]}
+  const idx=(v,m)=>{
+    if(v>=0&&v<m)return v;
+    if(mode==='zero')return -1;
+    if(mode==='rep')return v<0?0:m-1;
+    v=((v%(2*m))+2*m)%(2*m);return v<m?v:2*m-1-v;
+  };
+  const xs=[],res=new ImageData(w,h),o=res.data;
+  for(let x=-r;x<w+r;x++)xs.push(idx(x,w));
+  for(let y=0;y<h;y++){
+    const ys=[];for(let j=-r;j<=r;j++)ys.push(idx(y+j,h));
+    for(let x=0;x<w;x++){
+      let R=0,G=0,B=0;
+      for(let j=0;j<n;j++){
+        const yy=ys[j];if(yy<0)continue;
+        for(let i=0;i<n;i++){
+          const xx=xs[x+i],v=k[j*n+i];if(xx<0||!v)continue;
+          const q=(yy*w+xx)*4;R+=v*a[q];G+=v*a[q+1];B+=v*a[q+2];
+        }
+      }
+      const q=(y*w+x)*4;R/=div;G/=div;B/=div;
+      if(abs){R=Math.abs(R);G=Math.abs(G);B=Math.abs(B)}
+      o[q]=R+off;o[q+1]=G+off;o[q+2]=B+off;o[q+3]=data[q+3];
+    }
+  }
+  out=make(res);show('res');say(`Applied ${n}×${n} kernel.`);
+}
+$('apply').onclick=()=>{if(!src)return;say('Working…');setTimeout(convolve,30)};
+
+new ResizeObserver(()=>{
+  const r=devicePixelRatio||1,first=!W;
+  W=$('stage').clientWidth;H=$('stage').clientHeight;cv.width=W*r;cv.height=H*r;
+  if(first){
+    const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+    const gr=g.createLinearGradient(0,0,64,64);gr.addColorStop(0,'#123a7a');gr.addColorStop(1,'#f2c14e');
+    g.fillStyle=gr;g.fillRect(0,0,64,64);g.fillStyle='#fff';g.fillRect(8,8,22,22);
+    g.fillStyle='#c0392b';g.beginPath();g.arc(43,42,14,0,7);g.fill();
+    setImage(c);say('Sample image shown. Open a file or paste a link to use your own.');
+  }else draw();
+}).observe($('stage'));
+grid(3);$('preset').value='Identity';
+
+let region=null,A=null,timer=0;
+function border(v,m,mode){
+  if(v>=0&&v<m)return v;
+  if(mode==='zero')return -1;
+  if(mode==='rep')return v<0?0:m-1;
+  v=((v%(2*m))+2*m)%(2*m);return v<m?v:2*m-1-v;
+}
+function cells(id,cols,vals,shade){
+  const g=$(id);g.style.gridTemplateColumns=`repeat(${cols},30px)`;g.innerHTML='';
+  return vals.map(v=>{
+    const c=document.createElement('span');c.textContent=v;
+    if(shade){c.style.background=`rgb(${v},${v},${v})`;c.style.color=v>128?'#000':'#fff'}
+    g.appendChild(c);return c;
+  });
+}
+const num=v=>+v.toFixed(2);
+function setup(){
+  stop();
+  const input=$('chain').checked&&out?out.d:src.d,{width:w,height:h,data}=input;
+  const n=+$('size').value,r=n>>1,mode=$('border').value,ch=+$('chan').value,gray=$('gray').checked;
+  let k=[...$('kernel').children].map(e=>+e.value);
+  if($('flip').checked)k=k.reverse();
+  if(!region){
+    const cw=Math.min(8,w),rh=Math.min(8,h);
+    region={w:cw,h:rh,x:Math.max(0,Math.min(w-cw,Math.floor((W/2-tx)/s)-4)),y:Math.max(0,Math.min(h-rh,Math.floor((H/2-ty)/s)-4))};
+    draw();
+  }
+  const {x:x0,y:y0,w:cols,h:rows}=region;
+  const pw=cols+2*r,vals=[];
+  for(let y=-r;y<rows+r;y++)for(let x=-r;x<cols+r;x++){
+    const xx=border(x0+x,w,mode),yy=border(y0+y,h,mode),q=(yy*w+xx)*4;
+    vals.push(xx<0||yy<0?0:gray?Math.round(.299*data[q]+.587*data[q+1]+.114*data[q+2]):data[q+ch]);
+  }
+  A={n,k,cols,rows,pw,vals,x0,y0,t:0,div:+$('div').value,off:+$('off').value,abs:$('abs').checked,
+    inp:cells('min',pw,vals,true),outp:cells('mout',cols,Array(cols*rows).fill(''))};
+  cells('mker',n,k.map(num));
+  $('chan').disabled=gray;
+}
+function frame(){
+  const {n,k,cols,rows,pw,vals,t,div,off,abs}=A;
+  if(t>=cols*rows){stop();return}
+  const x=t%cols,y=t/cols|0;
+  A.inp.forEach(e=>e.className='');A.outp.forEach(e=>e.classList.remove('mid'));
+  let sum=0;const terms=[];
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const p=(y+j)*pw+x+i,v=k[j*n+i];
+    sum+=v*vals[p];A.inp[p].classList.add('win');
+    terms.push(`${num(v)}×${vals[p]}`);
+  }
+  A.inp[(y+(n>>1))*pw+x+(n>>1)].classList.add('mid');
+  let q=sum/div;if(abs)q=Math.abs(q);
+  const res=new Uint8ClampedArray([q+off])[0],o=A.outp[t];
+  o.textContent=res;o.style.background=`rgb(${res},${res},${res})`;o.style.color=res>128?'#000':'#fff';o.classList.add('mid');
+  const lines=[];for(let j=0;j<n;j++)lines.push(terms.slice(j*n,j*n+n).join(' + '));
+  $('calc').innerHTML=`Pixel x ${A.x0+x}, y ${A.y0+y}<br>${lines.join('<br>+ ')}<br>Sum ${num(sum)}, divided by ${div}${abs?', absolute value':''}, plus offset ${off}, rounded and clipped: <b>${res}</b>`;
+  A.t++;
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function play(){
+  stop();if(A.t>=A.cols*A.rows)setup();
+  $('play').textContent='Pause';frame();timer=setInterval(frame,1000/+$('speed').value);
+}
+$('animate').onclick=()=>{
+  if(!src)return;
+  if(!+$('div').value){say('The divisor cannot be 0. Enter a non-zero number.');return}
+  $('anim').showModal();setup();play();
+};
+$('play').onclick=()=>timer?stop():play();
+$('step').onclick=()=>{stop();frame()};
+$('restart').onclick=()=>{setup();play()};
+$('chan').onchange=$('restart').onclick;
+$('speed').oninput=()=>timer&&play();
+$('close').onclick=()=>$('anim').close();
+$('anim').onclose=stop;
+
+let picking=false,anchor=null;
+const down=cv.onpointerdown,move=cv.onpointermove,up=cv.onpointerup;
+const pixel=e=>{const p=at(e),f=(v,m)=>Math.max(0,Math.min(m-1,Math.floor(v/s)));return{x:f(p.x-tx,src.d.width),y:f(p.y-ty,src.d.height)}};
+function drag(p){
+  const span=(a,b)=>{const e=a+Math.max(-7,Math.min(7,b-a));return[Math.min(a,e),Math.abs(e-a)+1]};
+  const [x,w]=span(anchor.x,p.x),[y,hh]=span(anchor.y,p.y);
+  region={x,y,w,h:hh};draw();say(`Region ${w} × ${hh} at x ${x}, y ${y}`);
+}
+$('pick').onclick=()=>{picking=true;$('pick').classList.add('on');say('Drag on the image to select up to 8 × 8 pixels. Scroll to zoom first if needed.')};
+cv.onpointerdown=e=>{if(!picking||!src)return down(e);cv.setPointerCapture(e.pointerId);anchor=pixel(e);drag(anchor)};
+cv.onpointermove=e=>anchor?drag(pixel(e)):move(e);
+cv.onpointerup=cv.onpointercancel=e=>{if(anchor){anchor=null;picking=false;$('pick').classList.remove('on')}up(e)};
+
+const input=()=>$('chain').checked&&out?out.d:src.d;
+const lum=(a,i)=>Math.round(.299*a[i]+.587*a[i+1]+.114*a[i+2]);
+function counts(d){const c=new Array(256).fill(0);for(let i=0;i<d.data.length;i+=4)c[lum(d.data,i)]++;return c}
+let curve=[[0,0],[255,255]],grab=null;
+function lut(){
+  return Array.from({length:256},(_,x)=>{
+    const j=curve.findIndex(p=>p[0]>=x),[x1,y1]=curve[j],[x0,y0]=curve[Math.max(0,j-1)];
+    return x1===x0?y1:y0+(y1-y0)*(x-x0)/(x1-x0);
+  });
+}
+let H1=null,H2=null;
+function hist(){H1=src&&counts(input());H2=out&&counts(out.d);plot()}
+function plot(){
+  const g=$('hist').getContext('2d'),css=getComputedStyle(document.body);
+  g.clearRect(0,0,256,200);if(!H1)return;
+  const top=Math.max(...H1,...(H2||[]));
+  const bars=(c,col)=>{g.fillStyle=col;c.forEach((v,x)=>{const y=Math.sqrt(v/top)*200;g.fillRect(x,200-y,1,y)})};
+  g.globalAlpha=.6;bars(H1,'#888');if(H2)bars(H2,css.getPropertyValue('--accent'));g.globalAlpha=1;
+  g.strokeStyle=css.color;g.beginPath();lut().forEach((v,x)=>g.lineTo(x,200-v*200/255));g.stroke();
+  g.fillStyle=css.color;curve.forEach(([x,y])=>g.fillRect(x-3,197-y*200/255,6,6));
+  g.fillStyle='#e8890c';g.fillRect(+$('th').value,0,2,200);
+}
+const hp=e=>{const b=$('hist').getBoundingClientRect(),f=v=>Math.round(Math.max(0,Math.min(1,v))*255);return[f((e.clientX-b.left)/b.width),f(1-(e.clientY-b.top)/b.height)]};
+const near=p=>curve.findIndex(q=>Math.hypot(q[0]-p[0],q[1]-p[1])<12);
+$('hist').onpointerdown=e=>{
+  const p=hp(e);let i=near(p);
+  if(i<0){i=curve.findIndex(q=>q[0]>p[0]);if(i<1)return;curve.splice(i,0,p)}
+  grab=i;$('hist').setPointerCapture(e.pointerId);plot();
+};
+$('hist').onpointermove=e=>{
+  if(grab===null)return;
+  let [x,y]=hp(e);const i=grab,last=curve.length-1;
+  x=i===0?0:i===last?255:Math.max(curve[i-1][0]+1,Math.min(curve[i+1][0]-1,x));
+  curve[i]=[x,y];plot();
+};
+$('hist').onpointerup=$('hist').onpointercancel=()=>grab=null;
+$('hist').ondblclick=e=>{const i=near(hp(e));if(i>0&&i<curve.length-1){curve.splice(i,1);plot()}};
+$('curveReset').onclick=()=>{curve=[[0,0],[255,255]];plot()};
+$('chain').onchange=hist;
+$('th').oninput=()=>{$('tv').textContent=$('th').value;plot()};
+$('otsu').onclick=()=>{
+  if(!src)return;
+  const total=H1.reduce((a,b)=>a+b),sum=H1.reduce((a,v,i)=>a+v*i,0);
+  let n=0,m=0,best=0,t=0;
+  H1.forEach((v,i)=>{
+    n+=v;m+=v*i;if(!n||n===total)return;
+    const q=n*(total-n)*(m/n-(sum-m)/(total-n))**2;
+    if(q>best){best=q;t=i}
+  });
+  $('th').value=t;$('th').oninput();
+};
+
+function run(op){
+  if(!src)return;
+  const d=input(),{width:w,height:hh,data:a}=d,res=new ImageData(new Uint8ClampedArray(a),w,hh),o=res.data;
+  const T=+$('th').value,each=f=>{for(let i=0;i<o.length;i+=4)for(let c=0;c<3;c++)o[i+c]=f(a[i+c],i)};
+  const at4=(x,y)=>(Math.max(0,Math.min(hh-1,y))*w+Math.max(0,Math.min(w-1,x)))*4;
+  if(op==='invert')each(v=>255-v);
+  else if(op==='gray')each((v,i)=>lum(a,i));
+  else if(op==='binary')each((v,i)=>lum(a,i)>T?255:0);
+  else if(op==='curve'){const L=lut();each(v=>L[v])}
+  else if(op==='gamma'){const g=+$('gam').value;if(!(g>0)){say('Gamma must be above 0.');return}each(v=>255*(v/255)**g)}
+  else if(op==='log')each(v=>255*Math.log(1+v)/Math.log(256));
+  else if(op==='stretch'||op==='equal'){
+    const c=counts(d),lo=c.findIndex(v=>v),hi=255-[...c].reverse().findIndex(v=>v);
+    if(lo===hi){say('The image has a single brightness level, so there is nothing to spread.');return}
+    if(op==='stretch')each(v=>(v-lo)*255/(hi-lo));
+    else{let s2=0;const cdf=c.map(v=>s2+=v);each(v=>(cdf[v]-cdf[lo])*255/(s2-cdf[lo]))}
+  }else if(op==='edge'||op==='bedge'){
+    for(let y=0;y<hh;y++)for(let x=0;x<w;x++){
+      const p=(i,j)=>lum(a,at4(x+i,y+j));
+      const gx=p(1,-1)+2*p(1,0)+p(1,1)-p(-1,-1)-2*p(-1,0)-p(-1,1);
+      const gy=p(-1,1)+2*p(0,1)+p(1,1)-p(-1,-1)-2*p(0,-1)-p(1,-1);
+      let m=Math.hypot(gx,gy);if(op==='bedge')m=m>T?255:0;
+      const q=(y*w+x)*4;o[q]=o[q+1]=o[q+2]=m;
+    }
+  }else{
+    const r=+$('win').value,n=(2*r+1)**2,v=new Uint8Array(n),pos=op==='min'?0:op==='max'?n-1:n>>1;
+    for(let y=0;y<hh;y++)for(let x=0;x<w;x++)for(let c=0;c<3;c++){
+      let k=0;for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++)v[k++]=a[at4(x+i,y+j)+c];
+      v.sort();o[(y*w+x)*4+c]=v[pos];
+    }
+  }
+  out=make(res);show('res');say('Done.');
+}
+const later=op=>{say('Working…');setTimeout(()=>run(op),30)};
+$('opGo').onclick=()=>later($('op').value);
+$('curveGo').onclick=()=>later('curve');
+$('binary').onclick=()=>later('binary');
+</script>
+</body>
+</html>
