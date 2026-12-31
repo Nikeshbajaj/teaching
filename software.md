@@ -7,7 +7,7 @@ layout: base
 
 <div class="section" id="projects-list">
 <div class="container">
-<h3 style="font-weight:600; font-family: sans-serif;"> Softwares/Libraries - Open Source <div style="float:right"><span></span></div>
+<h3 style="font-weight:600; font-family: sans-serif;"> Software/Libraries - Open Source <div style="float:right"><span></span></div>
 </h3> <br style="line-height:200%;"> ...
 <br style="line-height:200%;"><br style="line-height:200%;">
 
