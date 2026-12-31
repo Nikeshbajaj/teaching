@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; font-src data:; img-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Image Line Lab</title><link rel="stylesheet" href="_assets/fonts.css"><link rel="stylesheet" href="_assets/app.css"></head><body><main>
+<section>
+<h1>Image Line Lab</h1>
+<label class="file">Choose an image (or drop one on the page)<br><input id="file" type="file" accept="image/*"></label>
+<h2>Kernels</h2>
+<div class="row"><select id="kind" aria-label="Kernel"><option value="gauss">Gaussian blur</option><option value="box">Box blur</option><option value="sharp">Sharpen</option><option value="lap">Laplacian</option><option value="median">Median</option><option value="sobel">Sobel magnitude</option><option value="sobelx">Sobel X</option><option value="sobely">Sobel Y</option><option value="prewitt">Prewitt magnitude</option><option value="prewittx">Prewitt X</option><option value="prewitty">Prewitt Y</option><option value="emboss">Emboss</option><option value="canny">Canny</option></select>
+<select id="size" aria-label="Size"><option>3</option><option>5</option><option>7</option><option>9</option><option>11</option></select><button id="add">Apply</button></div>
+<label><input id="abs" type="checkbox"> Absolute value</label><label>Offset <b id="ov">0</b><input id="off" type="range" min="-255" max="255" value="0"></label>
+<pre id="matrix"></pre><div class="row" id="chain"></div>
+<h2>Output</h2>
+<div class="row" id="modes"><button data-m="color">Colour</button><button data-m="gray">Grayscale</button><button data-m="binary">Binary</button><button data-m="lines" class="on">Lines</button></div>
+<div id="bin" hidden><label>Threshold <b id="tv"></b><input id="t" type="range" min="0" max="255" value="128"></label><div class="row"><button id="otsu">Auto (Otsu)</button></div></div>
+<div id="line">
+<label>Method<br><select id="method"><option value="flow">Flow lines (FDoG), for portraits</option><option value="ink">Ink (difference of Gaussians)</option><option value="canny">Smooth edge curves (Canny)</option><option value="contour">Tone contours</option><option value="poly">Polygon shapes</option><option value="hough">Straight lines (Hough)</option></select></label>
+<label><input id="boost" type="checkbox" checked> Boost faint detail</label>
+<label>Smoothing<input id="sm" type="range" min="0.6" max="4" step="0.2" value="1.4"></label>
+<label>Edge sensitivity (tone contours: number of levels)<input id="sens" type="range" min="1" max="100" value="65"></label>
+<label>Remove short strokes<input id="min" type="range" min="2" max="100" value="10"></label>
+<label>Line weight<input id="wt" type="range" min="1" max="5" step="0.5" value="2"></label>
+<h2>Refine lines</h2>
+<label>Refinement passes (flow lines)<input id="passes" type="range" min="1" max="3" value="2"></label>
+<label><input id="multi" type="checkbox" checked> Add fine detail (flow lines)</label>
+<label>Join broken lines (flow and ink)<input id="join" type="range" min="0" max="3" value="1"></label>
+<p>Paint on the picture: Focus finds more lines, Avoid removes them.</p>
+<div class="row" id="tools"><button data-b="0" class="on">No brush</button><button data-b="1">Focus</button><button data-b="2">Avoid</button><button data-b="3">Erase</button></div>
+<label>Brush size<input id="brush" type="range" min="5" max="100" value="30"></label>
+<label>Focus strength<input id="fs" type="range" min="1" max="10" value="6"></label>
+<div class="row"><button id="clear">Clear regions</button></div><label><input id="hide" type="checkbox"> Hide painted regions (they stay applied)</label></div>
+<label><input id="inv" type="checkbox"> Invert (binary and lines)</label>
+<h2>Save</h2><div class="row"><button id="png">Save result PNG</button><button id="svg">Save SVG</button></div><label><input id="olay" type="checkbox"> Show result over the original</label><div class="row"><button id="olsave">Save overlay PNG</button></div><div id="msg" role="status"></div>
+</section>
+<section><div class="row"><button id="orig">Hold to see original</button></div>
+<div id="stage"><canvas id="view"></canvas><canvas id="over" hidden></canvas><canvas id="mask"></canvas></div>
+<p id="info"></p><canvas id="hist" width="768" height="150" aria-label="Grayscale histogram; click to set threshold"></canvas></section>
+</main>
+<script src="_assets/app.js"></script></body></html>
