@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Convolution of signals, step by step</title>
+<meta name="claude:search" content="Interactive classroom explainer for discrete-time convolution in signal processing. Flip and slide the impulse response h[n] over x[n], or build the output as a sum of scaled, shifted copies of h. Linear time-invariant systems, y[n] equals the sum of x[k] h[n minus k].">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f8f9fb;--card:#fff;--ink:#1b2130;--mute:#5d6678;--line:#d3d9e6;--in:#2d6cdf;--in-bg:#e3edff;--k:#c2410c;--k-bg:#ffeadb;--out:#14805a;--out-bg:#dcf5ea;--cell:44px;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151d;--card:#1a1f2b;--ink:#eef1f8;--mute:#a2abc0;--line:#38405a;--in:#7aa7ff;--in-bg:#1c2a4a;--k:#ff9a5c;--k-bg:#3a2417;--out:#4fd1a1;--out-bg:#143b2e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12151d;--card:#1a1f2b;--ink:#eef1f8;--mute:#a2abc0;--line:#38405a;--in:#7aa7ff;--in-bg:#1c2a4a;--k:#ff9a5c;--k-bg:#3a2417;--out:#4fd1a1;--out-bg:#143b2e;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;font-size:1.05rem;line-height:1.55}
+[hidden]{display:none!important}
+main{max-width:880px;margin:0 auto;padding:1.5rem 1.25rem 3rem}
+h1{font-size:clamp(1.7rem,4.5vw,2.4rem);line-height:1.15;margin:0 0 .5rem}
+.lede{color:var(--mute);margin:0 0 1rem;max-width:62ch}
+.formula{font-size:1.35rem;margin:.25rem 0 1rem}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:1rem 0}
+.tabs button{font:inherit;padding:.5rem 1.1rem;border:1.5px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);cursor:pointer}
+.tabs button[aria-selected="true"]{border-color:var(--in);background:var(--in-bg);font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--in);outline-offset:2px}
+.edit{display:flex;flex-wrap:wrap;gap:10px 28px;margin:.5rem 0}
+.lab{font-size:.88rem;color:var(--mute);margin-bottom:4px}
+.cells{display:flex;gap:6px}
+.cell{width:var(--cell);height:var(--cell);border:1.5px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);font:inherit;font-size:1.05rem;text-align:center;padding:0;font-variant-numeric:tabular-nums}
+.cell.x{border-color:var(--in);background:var(--in-bg)}
+.cell.h{border-color:var(--k);background:var(--k-bg)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.btn,.chip{font:inherit;padding:.45rem .95rem;border:1.5px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+.btn:hover,.chip:hover{border-color:var(--in)}
+.chip[aria-pressed="true"]{border-color:var(--k);background:var(--k-bg)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mute);font-size:.92rem;margin:.5rem 0}
+.legend b{font-weight:700}
+.scroll{overflow-x:auto;background:var(--card);border:1.5px solid var(--line);border-radius:10px}
+svg{display:block;min-width:600px;width:100%;height:auto}
+.tk{fill:var(--mute);font-size:12px;font-family:inherit}
+.pl{fill:var(--mute);font-size:13px;font-family:inherit}
+.ctrl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 4px}
+.slider{flex:1;min-width:140px;accent-color:var(--in)}
+.calc{background:var(--card);border:1.5px solid var(--line);border-radius:10px;padding:12px 16px;font-size:1.1rem;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:12px;font-variant-numeric:tabular-nums}
+.note{margin-top:1.75rem;color:var(--mute);max-width:64ch}
+.note strong{color:var(--ink)}
+.grp{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:6px 0}
+.grp .lab{margin:0;min-width:64px}
+.grp .chips{margin:0}
+.hint{color:var(--mute);margin:8px 0 0}
+@media (max-width:560px){:root{--cell:38px}}
+</style>
+</head>
+<body>
+<main>
+<h1>Convolution of signals, step by step</h1>
+<p class="lede">A linear time-invariant (LTI) system is fully described by its impulse response h[n]. The output for any input x[n] is their convolution.</p>
+<div class="formula" id="fd">y[n] = Σ<sub>k</sub> x[k] · h[n − k]</div>
+<div class="formula" id="fc" hidden>y(t) = ∫ x(τ) · h(t − τ) dτ</div>
+
+<div id="disc">
+<div class="edit">
+<div><div class="lab">Input x[n], n = 0 to 5</div><div class="cells" id="ex"></div></div>
+<div><div class="lab">Impulse response h[n], n = 0 to 2</div><div class="cells" id="eh"></div></div>
+</div>
+<div class="chips" id="pre" aria-label="Impulse response presets"></div>
+</div>
+
+<div class="tabs" role="tablist">
+<button role="tab" id="t1" aria-selected="true">Flip and slide</button>
+<button role="tab" id="t2" aria-selected="false">Sum of scaled copies</button>
+<button role="tab" id="t3" aria-selected="false">Continuous signals</button>
+</div>
+
+<section id="p1">
+<div class="legend"><span><b style="color:var(--in)">Blue</b> x[k]</span><span><b style="color:var(--k)">Orange (hollow)</b> h[n − k], flipped and slid to position n</span><span><b style="color:var(--out)">Green</b> y[n]</span></div>
+<div class="scroll"><svg id="v1" viewBox="0 0 680 390" role="img" aria-label="Flip and slide convolution plots"></svg></div>
+<div id="ctl1"></div>
+<div class="calc" id="c1" aria-live="polite"></div>
+</section>
+
+<section id="p2" hidden>
+<div class="legend"><span>Each input sample x[k] fires a copy of h, scaled by x[k] and delayed by k. Add them up to get y[n].</span></div>
+<div class="scroll"><svg id="v2" viewBox="0 0 680 410" role="img" aria-label="Sum of scaled and shifted copies of h"></svg></div>
+<div id="ctl2"></div>
+<div class="calc" id="c2" aria-live="polite"></div>
+</section>
+
+<section id="p3" hidden>
+<div class="grp"><span class="lab">Input x(t)</span><span id="gx" class="chips"></span><button class="btn" id="rnd" type="button">New random</button></div>
+<div class="grp"><span class="lab">System h(t)</span><span id="gh" class="chips"></span></div>
+<div class="legend"><span><b style="color:var(--in)">Blue</b> x(τ)</span><span><b style="color:var(--k)">Orange</b> h(t − τ), flipped and slid to time t</span><span><b style="color:var(--out)">Green</b> shaded area = y(t)</span></div>
+<div class="scroll"><svg id="v3" viewBox="0 0 680 440" role="img" aria-label="Continuous-time convolution plots"></svg></div>
+<div id="ctl3"></div>
+<div class="calc" id="c3" aria-live="polite"></div>
+<p class="hint" id="hn"></p>
+</section>
+
+<p class="note"><strong>Things to notice.</strong> Six input samples and three response samples give 6 + 3 − 1 = 8 output samples. Choose the Impulse preset and the output equals the input. Choose Delay to see the output shift. Both tabs end at the same y[n]: one view slides over the output, the other builds it from the input.</p>
+</main>
+<script>
+(function(){
+var $=function(s){return document.querySelector(s);};
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;}
+var NS='http://www.w3.org/2000/svg';
+function S(t,a,p){var e=document.createElementNS(NS,t);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+function num(v){var n=parseFloat(v);return isFinite(n)?n:0;}
+function f(n){n=Math.round(n*100)/100;return n<0?'\u2212'+Math.abs(n):String(n);}
+function pr(v){return v<0?'('+f(v)+')':f(v);}
+var timers={};
+function ctrl(host,max,get,set,key,ms){
+  var bar=el('div','ctrl');
+  function stop(){clearInterval(timers[key]);timers[key]=null;play.textContent='Play';}
+  function mk(t,fn){var b=el('button','btn',t);b.type='button';b.onclick=fn;return b;}
+  var back=mk('Back',function(){stop();set(Math.max(0,get()-1));});
+  var next=mk('Next step',function(){stop();set(Math.min(max,get()+1));});
+  var play=mk('Play',function(){
+    if(timers[key]){stop();return;}
+    if(get()>=max)set(0);
+    play.textContent='Pause';
+    timers[key]=setInterval(function(){if(get()>=max){stop();return;}set(get()+1);},ms||1100);
+  });
+  var reset=mk('Reset',function(){stop();set(0);});
+  var sl=el('input','slider');sl.type='range';sl.min=0;sl.max=max;sl.value=0;sl.setAttribute('aria-label','Step');
+  sl.oninput=function(){stop();set(+sl.value);};
+  bar.append(back,next,play,reset,sl);host.append(bar);
+  return {sync:function(v){sl.value=v;},stop:stop,setMax:function(m){max=m;sl.max=m;}};
+}
+
+var N=6,M=3,L=N+M-1,xs=[1,3,2,0,1,2],hs=[3,2,1],n=0,j=0;
+var KMIN=-(M-1),LEFT=44,DX=68;
+function X(k){return LEFT+(k-KMIN)*DX;}
+function hv(i){return i>=0&&i<M?hs[i]:0;}
+function xv(i){return i>=0&&i<N?xs[i]:0;}
+function yv(m){var s=0;for(var k=0;k<N;k++)s+=xs[k]*hv(m-k);return s;}
+function mx(a){var m=1;a.forEach(function(v){m=Math.max(m,Math.abs(v));});return m;}
+function clear(s){while(s.firstChild)s.removeChild(s.firstChild);}
+function stem(g,cx,base,val,sc,amp,col,hollow,op){
+  var h=val/sc*amp;
+  var l=S('line',{x1:cx,y1:base,x2:cx,y2:base-h},g);l.style.stroke=col;l.style.strokeWidth=2.5;
+  var c=S('circle',{cx:cx,cy:base-h,r:5},g);c.style.stroke=col;c.style.strokeWidth=2;c.style.fill=hollow?'var(--card)':col;
+  if(op!==undefined){l.style.opacity=op;c.style.opacity=op;}
+}
+function axis(g,base,k0,k1,lbl,ly,amp,tickY){
+  var a=S('line',{x1:LEFT-20,y1:base,x2:X(k1)+24,y2:base},g);a.style.stroke='var(--line)';a.style.strokeWidth=1.5;
+  for(var k=k0;k<=k1;k++){var t=S('text',{x:X(k),y:tickY,'text-anchor':'middle','class':'tk'},g);t.textContent=k;}
+  if(lbl){var p=S('text',{x:8,y:ly,'class':'pl'},g);p.textContent=lbl;}
+}
+
+var allP=[];
+function recalc(){allP=[];for(var m=0;m<L;m++)for(var k=0;k<N;k++)allP.push(xs[k]*hv(m-k));}
+
+function d1(){
+  var g=$('#v1');clear(g);recalc();
+  var kmax=L-1,A=70,B=190,C=310,amp=42,k;
+  var sA=mx(xs.concat(hs)),sB=mx(allP),sC=mx(Array.apply(null,{length:L}).map(function(_,m){return yv(m);}));
+  axis(g,A,KMIN,kmax,'x[k], h[n\u2212k]',20,amp,A+amp+16);
+  axis(g,B,KMIN,kmax,'x[k] \u00b7 h[n\u2212k]',140,amp,B+amp+16);
+  axis(g,C,0,kmax,'y[n]',260,amp,C+amp+16);
+  var mk=S('line',{x1:X(n),y1:A-amp-6,x2:X(n),y2:C+amp},g);mk.style.stroke='var(--k)';mk.style.strokeDasharray='4 4';mk.style.strokeWidth=1;mk.style.opacity=.7;
+  for(k=KMIN;k<=kmax;k++){
+    if(k>=0&&k<N)stem(g,X(k)-6,A,xs[k],sA,amp,'var(--in)',false);
+    if(n-k>=0&&n-k<M)stem(g,X(k)+6,A,hs[n-k],sA,amp,'var(--k)',true);
+    if(k>=0&&k<N&&n-k>=0&&n-k<M)stem(g,X(k),B,xs[k]*hs[n-k],sB,amp,'var(--ink)',false);
+  }
+  for(k=0;k<L;k++){
+    var done=k<=n;
+    stem(g,X(k),C,yv(k),sC,amp,'var(--out)',!done,done?1:.4);
+  }
+  var cur=S('circle',{cx:X(n),cy:C-yv(n)/sC*amp,r:10,fill:'none'},g);cur.style.stroke='var(--out)';cur.style.strokeWidth=2;
+  var idx=[],tm=[],sum=0;
+  for(k=Math.max(0,n-M+1);k<=Math.min(N-1,n);k++){idx.push('x['+k+']h['+(n-k)+']');tm.push(pr(xs[k])+'\u00d7'+pr(hs[n-k]));sum+=xs[k]*hs[n-k];}
+  $('#c1').textContent='y['+n+'] = '+idx.join(' + ')+'\n     = '+tm.join(' + ')+'\n     = '+f(sum);
+  c1.sync(n);
+}
+
+function d2(){
+  var g=$('#v2');clear(g);
+  var kmax=L-1,k,m,sc=mx(allP.length?allP:[1]);recalc();sc=mx(allP);
+  var part=[];for(m=0;m<L;m++){var s=0;for(k=0;k<=j;k++)s+=xs[k]*hv(m-k);part.push(s);}
+  var fin=[];for(m=0;m<L;m++)fin.push(yv(m));
+  var sT=mx(fin.concat(part));
+  for(k=0;k<N;k++){
+    var base=30+k*46,on=k<=j,op=on?1:.25;
+    var a=S('line',{x1:X(0)-20,y1:base,x2:X(kmax)+24,y2:base},g);a.style.stroke='var(--line)';a.style.strokeWidth=1;a.style.opacity=op;
+    var t=S('text',{x:8,y:base+4,'class':'pl'},g);t.textContent=f(xs[k])+' \u00b7 h[n'+(k?'\u2212'+k:'')+']';t.style.opacity=op;
+    for(var i=0;i<M;i++)stem(g,X(k+i),base,xs[k]*hs[i],sc,16,'var(--k)',false,op);
+  }
+  var TB=330;
+  var ax=S('line',{x1:X(0)-20,y1:TB,x2:X(kmax)+24,y2:TB},g);ax.style.stroke='var(--line)';ax.style.strokeWidth=1.5;
+  var tl=S('text',{x:8,y:TB+4,'class':'pl'},g);tl.textContent='running sum';
+  for(m=0;m<L;m++){
+    var tt=S('text',{x:X(m),y:TB+62,'text-anchor':'middle','class':'tk'},g);tt.textContent=m;
+    stem(g,X(m),TB,fin[m],sT,42,'var(--out)',true,.35);
+    stem(g,X(m),TB,part[m],sT,42,'var(--out)',false);
+  }
+  var nl=S('text',{x:X(kmax)+24,y:TB+80,'text-anchor':'end','class':'tk'},g);nl.textContent='n';
+  $('#c2').textContent='Copies added so far: x[0] to x['+j+']\ny so far = ['+part.map(f).join(', ')+']'+(j===N-1?'\nAll copies added: this is the full convolution.':'');
+  c2.sync(j);
+}
+
+var ex=$('#ex'),eh=$('#eh'),ein=[];
+function inp(arr,i,host,cls){var e=el('input','cell '+cls);e.type='number';e.step='any';e.value=arr[i];e.setAttribute('aria-label',(cls==='x'?'x':'h')+'['+i+']');e.oninput=function(){arr[i]=num(e.value);setChip(null);draw();};host.append(e);return e;}
+xs.forEach(function(_,i){inp(xs,i,ex,'x');});
+var hin=hs.map(function(_,i){return inp(hs,i,eh,'h');});
+var PRE={'Decaying':[3,2,1],'Moving sum':[1,1,1],'Difference':[1,-1,0],'Echo':[1,0,0.5],'Delay':[0,0,1],'Impulse':[1,0,0]};
+var chips={};
+function setChip(nm){Object.keys(chips).forEach(function(k){chips[k].setAttribute('aria-pressed',k===nm);});}
+Object.keys(PRE).forEach(function(nm){
+  var b=el('button','chip',nm);b.type='button';b.setAttribute('aria-pressed',nm==='Decaying');
+  b.onclick=function(){for(var i=0;i<M;i++){hs[i]=PRE[nm][i];hin[i].value=hs[i];}setChip(nm);draw();};
+  chips[nm]=b;$('#pre').append(b);
+});
+var c1=ctrl($('#ctl1'),L-1,function(){return n;},function(v){n=v;draw();},'a');
+var c2=ctrl($('#ctl2'),N-1,function(){return j;},function(v){j=v;draw();},'b');
+function draw(){d1();d2();}
+
+var DT=0.02,TMIN=-3,TMAX=6,NG=Math.round((TMAX-TMIN)/DT)+1,seed=7;
+function rnd(){seed=(seed*1664525+1013904223)%4294967296;return seed/4294967296;}
+function rarr(){var a=[];for(var i=0;i<20;i++)a.push(rnd()*2-1);return a;}
+var rX=rarr(),rH=rarr();
+var SIG={'Square':{L:1,f:function(t){return t>=0&&t<1?1:0;}},'Triangle':{L:2,f:function(t){return t<0||t>2?0:(t<1?t:2-t);}},'Random':{L:2},'Decay':{L:3,f:function(t){return t>=0&&t<3?Math.exp(-1.5*t):0;}}};
+function sigf(nm,role){if(nm==='Random'){var a=role==='x'?rX:rH;return function(t){if(t<0||t>=2)return 0;return a[Math.min(19,Math.floor(t/0.1))];};}return SIG[nm].f;}
+var cx='Square',ch='Square',tI=0,TG=[],Y=[],Ym=1,maxIdx=40,fx,fh,xa,i0;
+for(i0=0;i0<NG;i0++)TG.push(TMIN+i0*DT);
+function mx0(a){var m=1e-6;a.forEach(function(v){m=Math.max(m,Math.abs(v));});return m;}
+function X3(t){return LEFT+(t-TMIN)*68;}
+function prep(){
+  fx=sigf(cx,'x');fh=sigf(ch,'h');xa=TG.map(fx);
+  maxIdx=Math.round((SIG[cx].L+SIG[ch].L)/0.05);
+  Y=[];var i,k,s;
+  for(i=0;i<NG;i++){s=0;for(k=0;k<NG;k++)s+=xa[k]*fh(TG[i]-TG[k]);Y.push(s*DT);}
+  Ym=mx0(Y);
+  if(tI>maxIdx)tI=maxIdx;
+  c3.setMax(maxIdx);
+}
+function pth(vals,base,sc,amp,i1,close){
+  var d='',i;
+  for(i=0;i<=i1;i++)d+=(i?'L':'M')+X3(TG[i]).toFixed(1)+' '+(base-vals[i]/sc*amp).toFixed(1);
+  if(close)d+='L'+X3(TG[i1]).toFixed(1)+' '+base+'L'+X3(TG[0]).toFixed(1)+' '+base+'Z';
+  return d;
+}
+function line3(g,d,col,w,fill,op,dash){var e=S('path',{d:d},g);e.style.stroke=col;e.style.strokeWidth=w;e.style.fill=fill||'none';if(op!==undefined)e.style.opacity=op;if(dash)e.style.strokeDasharray=dash;return e;}
+function hint(){
+  var a=cx,b=ch,o;
+  if(a==='Random'&&b==='Random')return 'Two random signals give a random-looking output. Each output value is a sum of many products.';
+  if(a==='Random'||b==='Random'){o=a==='Random'?b:a;
+    if(o==='Square')return 'A square pulse averages the random signal over a sliding window. This is a moving average, so the noise is smoothed.';
+    if(o==='Triangle')return 'A triangle gives a weighted average that counts the centre of the window most, so the result is smoother than with a square.';
+    return 'An exponential decay gives a weighted average where recent samples count most, so the output lags the input.';}
+  var m={'Square+Square':'Two rectangles convolve to a triangle.','Square+Triangle':'The rectangle averages the triangle over a sliding window, giving a smooth rounded bump.','Triangle+Triangle':'Two triangles give an even smoother bell-shaped bump.','Decay+Square':'A square pulse through an exponential decay charges up quickly, then discharges.','Decay+Triangle':'The decay smooths and delays the triangle.','Decay+Decay':'Two decays give a curve that rises from zero, peaks, then falls.'};
+  return m[[a,b].sort().join('+')];
+}
+function draw3(){
+  var g=$('#v3');clear(g);
+  var t=tI*0.05,A=80,B=220,C=360,amp=50,idxT=Math.round((t-TMIN)/DT),i;
+  function ax(base,lbl,ly){
+    var a=S('line',{x1:LEFT-20,y1:base,x2:X3(TMAX)+24,y2:base},g);a.style.stroke='var(--line)';a.style.strokeWidth=1.5;
+    for(var k=TMIN;k<=TMAX;k++){var tx=S('text',{x:X3(k),y:base+amp+15,'text-anchor':'middle','class':'tk'},g);tx.textContent=k;}
+    var p=S('text',{x:8,y:ly,'class':'pl'},g);p.textContent=lbl;
+  }
+  ax(A,'x(\u03c4), h(t\u2212\u03c4)',24);ax(B,'x(\u03c4) \u00b7 h(t\u2212\u03c4)',164);ax(C,'y(t)',304);
+  var hh=TG.map(function(tau){return fh(t-tau);});
+  var pr2=xa.map(function(v,i){return v*hh[i];});
+  line3(g,pth(xa,A,1,amp,NG-1),'var(--in)',2.5);
+  line3(g,pth(hh,A,1,amp,NG-1),'var(--k)',2.5);
+  line3(g,pth(pr2,B,1,amp,NG-1,true),'var(--out)',1.5,'var(--out)',null).style.fillOpacity=.35;
+  var mk=S('line',{x1:X3(t),y1:A-amp-6,x2:X3(t),y2:C+amp},g);mk.style.stroke='var(--k)';mk.style.strokeDasharray='4 4';mk.style.strokeWidth=1;mk.style.opacity=.7;
+  line3(g,pth(Y,C,Ym,amp,NG-1),'var(--out)',1.5,null,.35,'5 4');
+  line3(g,pth(Y,C,Ym,amp,idxT),'var(--out)',2.5);
+  var dot=S('circle',{cx:X3(t),cy:C-Y[idxT]/Ym*amp,r:6},g);dot.style.fill='var(--out)';
+  $('#c3').textContent='t = '+t.toFixed(2)+'\ny(t) = \u222b x(\u03c4)h(t\u2212\u03c4)d\u03c4 \u2248 '+f(Y[idxT])+'  (area of the shaded region)';
+  $('#hn').textContent=hint();
+  c3.sync(tI);
+}
+var c3=ctrl($('#ctl3'),maxIdx,function(){return tI;},function(v){tI=v;draw3();},'c',70);
+var gxc={},ghc={};
+function sync3(){Object.keys(gxc).forEach(function(k){gxc[k].setAttribute('aria-pressed',k===cx);ghc[k].setAttribute('aria-pressed',k===ch);});}
+['Square','Triangle','Random','Decay'].forEach(function(nm){
+  [['x',gxc,'#gx'],['h',ghc,'#gh']].forEach(function(r){
+    var b=el('button','chip',nm);b.type='button';b.setAttribute('aria-pressed',(r[0]==='x'?cx:ch)===nm);
+    b.onclick=function(){if(r[0]==='x')cx=nm;else ch=nm;tI=0;c3.stop();sync3();prep();draw3();};
+    r[1][nm]=b;$(r[2]).append(b);
+  });
+});
+$('#rnd').onclick=function(){rX=rarr();rH=rarr();prep();draw3();};
+prep();
+var tabs=[['#t1','#p1'],['#t2','#p2'],['#t3','#p3']];
+tabs.forEach(function(p){
+  $(p[0]).onclick=function(){
+    tabs.forEach(function(q){var on=q[0]===p[0];$(q[0]).setAttribute('aria-selected',on);$(q[1]).hidden=!on;});
+    c1.stop();c2.stop();c3.stop();
+    var cont=p[0]==='#t3';$('#disc').hidden=cont;$('#fd').hidden=cont;$('#fc').hidden=!cont;
+  };
+});
+draw();
+draw3();
+})();
+</script>
+</body>
+</html>
