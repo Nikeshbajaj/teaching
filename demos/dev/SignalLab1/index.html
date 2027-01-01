@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'unsafe-inline'; connect-src 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Signal Lab: 1D viewer and filtering</title><link rel="stylesheet" href="style.css"></head><body>
+<main>
+<div class="bar"><input type="file" id="file" accept=".txt,.csv,text/plain,text/csv" aria-label="Open txt or csv">
+<label class="c">Column<input type="number" id="col" min="1" value="1"></label></div>
+<div class="bar"><button id="zout" aria-label="Zoom out">−</button><button id="zin" aria-label="Zoom in">+</button><button id="fit">Fit</button><button id="deep">Show sample values</button>
+<label class="c"><input type="checkbox" id="over">Overlay result on original</label>
+<button id="pick">Select region</button><button id="show">Show operation</button></div>
+<div class="bar"><button id="po">▶ Original</button><button id="pr">▶ Result</button><button id="stop">Stop</button>
+<label class="c">Samples/s<input type="number" id="rate" min="100" value="8000"></label>
+<label class="c">Speed<select id="spd"><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select></label>
+<label class="c"><input type="checkbox" id="loop">Loop</label>
+<button id="dtxt">Save TXT</button><button id="dcsv">Save CSV</button></div>
+<div id="stage"><canvas id="cv" aria-label="Signal plot"></canvas></div><div id="status" role="status"></div>
+</main>
+<aside>
+<h2>Signal</h2>
+<label>Type<select id="type"><option value="sine">Sine</option><option value="square">Square</option><option value="tri">Triangle</option><option value="saw">Sawtooth</option><option value="exp">Exponential decay</option><option value="chirp">Chirp</option><option value="ecg">ECG (synthetic)</option><option value="eeg">EEG (synthetic)</option><option value="gsr">GSR (synthetic)</option><option value="walk">Random walk</option></select></label>
+<div class="two"><label>Frequency Hz<input type="number" id="f" step="any" value="440"></label><label>Amplitude<input type="number" id="amp" step="any" value="1"></label></div>
+<div class="two"><label>Sample rate Hz<input type="number" id="fs" value="8000"></label><label>Seconds<input type="number" id="dur" step="any" value="1"></label></div>
+<label>Gaussian noise σ<input type="number" id="noise" min="0" step="0.01" value="0.05"></label>
+<button id="gen">Generate</button>
+<h2>Filtering</h2>
+<label class="c"><input type="checkbox" id="chain">Apply on top of last result</label>
+<label>Filter<select id="ft"><option value="box">Box (moving average)</option><option value="gauss">Gaussian</option><option value="tri">Triangular</option><option value="spline">Cubic B-spline</option><option value="sg">Savitzky–Golay</option><option value="low">Low-pass (windowed sinc)</option><option value="high">High-pass</option><option value="band">Band-pass</option><option value="sharp">Sharpen</option><option value="median">Median (non-linear)</option><option value="custom">Custom</option></select></label>
+<div class="two"><label>Length (odd)<input type="number" id="len" min="3" max="501" step="2" value="5"></label><label>Sharpen amount<input type="number" id="sa" step="any" value="1"></label></div>
+<div class="two"><label>Cutoff Hz<input type="number" id="fc" step="any" value="500"></label><label>Upper Hz (band)<input type="number" id="fc2" step="any" value="1500"></label></div>
+<div id="kernel"></div><p id="kn"></p>
+<label>Border handling<select id="border"><option value="rep">Replicate edge</option><option value="ref">Reflect</option><option value="zero">Zero padding</option></select></label>
+<button id="apply">Apply filter</button>
+<h2>Operations and transforms</h2>
+<label>Operation<select id="op">
+<optgroup label="Calculus"><option value="diff">Differentiate</option><option value="diff2">Second derivative</option><option value="integ">Integrate</option></optgroup>
+<optgroup label="Linear"><option value="gain">Scale and offset (a·x + b)</option><option value="delay">Delay by d samples</option><option value="inv">Invert</option><option value="norm">Normalise to ±1</option></optgroup>
+<optgroup label="Non-linear"><option value="abs">Absolute value</option><option value="sq">Square</option><option value="ac">A-law compress</option><option value="ae">A-law expand</option><option value="mc">µ-law compress</option><option value="me">µ-law expand</option><option value="log">Signed log</option><option value="exp">Signed exp</option></optgroup></select></label>
+<div class="two"><label>a<input type="number" id="a" step="any" value="2"></label><label>b<input type="number" id="b" step="any" value="0"></label><label>d<input type="number" id="d" step="1" value="50"></label></div>
+<button id="opgo">Apply operation</button>
+<p>Scroll or pinch to zoom, drag to pan.</p>
+</aside>
+<dialog id="anim" aria-label="Operation animation">
+<div class="bar"><button id="play">Pause</button><button id="step">Step</button><button id="restart">Restart</button><label>Speed <input id="speed" type="range" min="1" max="20" value="3"></label><button id="close">Close</button></div>
+<canvas id="ac"></canvas><p id="calc"></p></dialog>
+<script>
+const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d'),N0=()=>x.length;
+let x=[],y=null,last=null,fs=8000,v0=0,span=400,W=0,H=0,region=null,picking=false,rows=null;
+const say=t=>$('status').textContent=t,num=v=>+v.toPrecision(4),val=id=>+$(id).value,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const randn=()=>Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());
+const range=(a,i=0,j=a.length)=>{let lo=Infinity,hi=-Infinity;for(;i<j;i++){if(a[i]<lo)lo=a[i];if(a[i]>hi)hi=a[i]}return[lo,hi]};
+
+function load(data,rate,first){
+  x=Float64Array.from(data);fs=rate;y=last=region=null;$('fs').value=num(rate);$('rate').value=Math.max(4000,Math.round(rate));
+  v0=0;span=first||x.length;if($('ft').value!='custom')showKernel();draw();say(`${x.length} samples at ${num(rate)} Hz`);
+}
+function gen(){
+  const t=$('type').value,f=val('f'),A=val('amp'),r=val('fs'),n=Math.min(500000,Math.round(r*val('dur'))),s=val('noise');
+  if(!(r>0&&n>1)){say('Sample rate and duration must be above 0.');return}
+  const ph=[0,1,2,3,4].map(()=>Math.random()*7),ev=[];for(let e=1;e<n/r;e+=3+Math.random()*5)ev.push([e,.5+Math.random()]);
+  let w=0,vel=0;
+  const out=Array.from({length:n},(_,i)=>{
+    const T=i/r,p=(T*f)%1,S=Math.sin(2*Math.PI*f*T);
+    switch(t){
+      case'sine':return S;case'square':return p<.5?1:-1;case'tri':return 1-4*Math.abs(p-.5);case'saw':return 2*p-1;
+      case'exp':return Math.exp(-5*p);case'chirp':return Math.sin(2*Math.PI*f*T*(1+2*T*r/n));
+      case'ecg':return[[.12,.18,.025],[-.14,.35,.01],[1,.38,.011],[-.25,.41,.01],[.3,.62,.05]].reduce((a,[m,c,d])=>a+m*Math.exp(-(((p-c)/d)**2)/2),0);
+      case'eeg':return[[.2,.5],[.6,.3],[1,.6],[1.15,.35],[2.2,.15]].reduce((a,[k,m],j)=>a+m*Math.sin(2*Math.PI*f*k*T+ph[j]),0)*(.7+.3*Math.sin(2*Math.PI*.4*T));
+      case'gsr':return 2+.3*Math.sin(2*Math.PI*f*T/3)+ev.reduce((a,[e,m])=>T>e?a+m*(Math.exp(-(T-e)/4)-Math.exp(-(T-e)/.7)):a,0);
+      default:vel=.9*vel+.1*randn();return w+=vel;
+    }
+  });
+  if(t=='walk'){const[lo,hi]=range(out);out.forEach((v,i)=>out[i]=2*(v-lo)/(hi-lo||1)-1)}
+  load(out.map(v=>A*v+s*randn()),r,['sine','square','tri','saw','exp'].includes(t)?Math.min(n,Math.max(50,Math.round(5*r/f))):n);
+}
+$('gen').onclick=gen;
+$('type').onchange=()=>{const[f,r,d]={ecg:[1.2,250,10],eeg:[10,256,10],gsr:[.1,50,40],walk:[1,200,10]}[$('type').value]||[440,8000,1];$('f').value=f;$('fs').value=r;$('dur').value=d;$('fc').value=r/16;$('fc2').value=r/5;gen()};
+
+function useFile(){
+  const c=clamp(val('col')-1,0,rows[0].length-1),good=rows.filter(r=>Number.isFinite(r[c]));
+  if(good.length<2){say('That column has fewer than 2 numbers.');return}
+  let rate=val('fs');
+  if(c>0&&good.every((r,i)=>!i||r[0]>good[i-1][0]))rate=(good.length-1)/(good[good.length-1][0]-good[0][0]);
+  load(good.slice(0,500000).map(r=>r[c]),rate);
+}
+$('file').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  rows=(await file.text()).split(/\r?\n/).map(l=>l.trim().split(/\s*[,;]\s*|\s+/).map(v=>v===''?NaN:+v)).filter(r=>r.some(Number.isFinite));
+  e.target.value='';if(!rows.length){say('No numbers found in that file.');return}
+  if(rows.length==1)rows=rows[0].map(v=>[v]);
+  $('col').value=Math.min(2,rows[0].length);useFile();
+};
+$('col').onchange=()=>rows&&useFile();
+
+function kernel(){
+  const t=$('ft').value;let L=clamp(Math.round(val('len'))|1,3,501);$('len').value=L;
+  if(t=='custom'){const c=[...$('kernel').children].map(e=>+e.value);return c.length?c:[0,1,0]}
+  const r=L>>1,idx=[...Array(L)].map((_,i)=>i-r),unit=h=>{const s=h.reduce((a,b)=>a+b);return h.map(v=>v/s)};
+  const gs=()=>unit(idx.map(k=>Math.exp(-k*k/(2*(L/6)**2))));
+  const lp=hz=>{const c=clamp(hz/fs,.0001,.4999);return unit(idx.map(k=>(k?Math.sin(2*Math.PI*c*k)/(Math.PI*k):2*c)*(.54+.46*Math.cos(Math.PI*k/r))))};
+  if(t=='box')return Array(L).fill(1/L);
+  if(t=='gauss')return gs();
+  if(t=='tri')return unit(idx.map(k=>r+1-Math.abs(k)));
+  if(t=='spline')return unit(idx.map(k=>{const u=Math.abs(k)*4/(L+1);return u<1?2/3-u*u+u**3/2:(2-u)**3/6}));
+  if(t=='sg')return idx.map(k=>(3*(3*r*r+3*r-1)-15*k*k)/((2*r+3)*(2*r+1)*(2*r-1)));
+  if(t=='low')return lp(val('fc'));
+  if(t=='high')return lp(val('fc')).map((v,i)=>(i==r)-v);
+  if(t=='band'){const a=lp(val('fc'));return lp(val('fc2')).map((v,i)=>v-a[i])}
+  if(t=='sharp'){const a=val('sa');return gs().map((v,i)=>(i==r)*(1+a)-a*v)}
+  return Array(L).fill(0);
+}
+function showKernel(){
+  const med=$('ft').value=='median',h=med?[]:kernel(),box=$('kernel');box.innerHTML='';
+  if(h.length&&h.length<=21)h.forEach((v,i)=>{const e=document.createElement('input');e.type='number';e.step='any';e.value=num(v);e.setAttribute('aria-label','Coefficient '+i);e.oninput=()=>$('ft').value='custom';box.appendChild(e)});
+  $('kn').textContent=med?'Takes the middle value in each window.':h.length>21?`${h.length} coefficients (hidden above 21).`:'Coefficients h[0] to h['+(h.length-1)+']';
+}
+['ft','len','sa','fc','fc2'].forEach(i=>$(i).onchange=()=>{if($('ft').value!='custom')showKernel();else if(i=='len'){const n=clamp(val('len')|1,3,21);$('ft').value='box';$('len').value=n;showKernel();$('ft').value='custom'}});
+
+const source=()=>$('chain').checked&&y?y:x;
+function getter(a){
+  const m=$('border').value,n=a.length;
+  return i=>{if(i>=0&&i<n)return a[i];if(m=='zero')return 0;if(m=='rep')return a[i<0?0:n-1];i=((i%(2*n))+2*n)%(2*n);return a[i<n?i:2*n-1-i]};
+}
+function done(input,out,name,ex,lo,hi){y=out;last={input,name,ex,lo,hi,at:getter(input)};draw();say(name+' applied.')}
+$('apply').onclick=()=>{
+  const a=source(),at=getter(a),t=$('ft').value;
+  if(t=='median'){
+    const L=clamp(val('len')|1,3,101),r=L>>1,win=n=>Array.from({length:L},(_,k)=>at(n-r+k)).sort((p,q)=>p-q);
+    done(a,Float64Array.from(a,(_,n)=>win(n)[r]),`Median, length ${L}`,n=>`sorted window: ${L<=21?win(n).map(num).join(', '):L+' values'}<br>y[${n}] = middle value = <b>${num(win(n)[r])}</b>`,r,r);return;
+  }
+  const h=kernel(),L=h.length,r=L>>1;
+  const f=n=>{let s=0;for(let k=0;k<L;k++)s+=h[k]*at(n+r-k);return s};
+  done(a,Float64Array.from(a,(_,n)=>f(n)),`${$('ft').selectedOptions[0].text}, length ${L}`,n=>`y[n] = Σ h[k] · x[n + ${r} − k]<br>`+(L<=21?h.map((v,k)=>`${num(v)}×${num(at(n+r-k))}`).join(' + '):`sum of ${L} products`)+`<br>y[${n}] = <b>${num(f(n))}</b>`,r,L-1-r);
+};
+$('opgo').onclick=()=>{
+  const s=source(),at=getter(s),op=$('op').value,A=val('a'),B=val('b'),D=Math.round(val('d'));
+  const[lo,hi]=range(s),P=Math.max(-lo,hi)||1,Ac=87.6,M=255,K=1+Math.log(Ac),sg=Math.sign,ab=Math.abs;
+  const point={
+    abs:[ab,'|x|'],sq:[v=>v*v,'x²'],inv:[v=>-v,'−x'],norm:[v=>v/P,`x / ${num(P)}`],gain:[v=>A*v+B,`${A}·x + ${B}`],
+    ac:[v=>{const u=ab(v)/P;return P*sg(v)*(u<1/Ac?Ac*u/K:(1+Math.log(Ac*u))/K)},'A-law compress, A = 87.6'],
+    ae:[v=>{const u=ab(v)/P;return P*sg(v)*(u<1/K?u*K/Ac:Math.exp(u*K-1)/Ac)},'A-law expand, A = 87.6'],
+    mc:[v=>P*sg(v)*Math.log1p(M*ab(v)/P)/Math.log1p(M),'µ-law compress, µ = 255'],
+    me:[v=>P*sg(v)*Math.expm1(ab(v)/P*Math.log1p(M))/M,'µ-law expand, µ = 255'],
+    log:[v=>sg(v)*Math.log1p(ab(v)),'sign(x)·ln(1+|x|)'],exp:[v=>sg(v)*Math.expm1(Math.min(50,ab(v))),'sign(x)·(e^|x| − 1)']
+  }[op];
+  const name=$('op').selectedOptions[0].text;
+  if(point){const[f,txt]=point;done(s,Float64Array.from(s,f),name,n=>`y = ${txt}<br>x[${n}] = ${num(s[n])} → y[${n}] = <b>${num(f(s[n]))}</b>`,0,0)}
+  else if(op=='diff')done(s,s.map((v,n)=>(v-at(n-1))*fs),name,n=>`y[n] = (x[n] − x[n−1]) · fs<br>(${num(s[n])} − ${num(at(n-1))}) × ${num(fs)} = <b>${num((s[n]-at(n-1))*fs)}</b>`,1,0);
+  else if(op=='diff2'){const f=n=>(at(n+1)-2*s[n]+at(n-1))*fs*fs;done(s,s.map((_,n)=>f(n)),name,n=>`(${num(at(n+1))} − 2×${num(s[n])} + ${num(at(n-1))}) × fs² = <b>${num(f(n))}</b>`,1,1)}
+  else if(op=='integ'){let c=0;const o=s.map(v=>c+=v/fs);done(s,o,name,n=>`y[n] = y[n−1] + x[n]/fs<br>${num(n?o[n-1]:0)} + ${num(s[n])}/${num(fs)} = <b>${num(o[n])}</b>`,0,0)}
+  else done(s,s.map((_,n)=>at(n-D)),name,n=>`y[n] = x[n − ${D}]<br>y[${n}] = <b>${num(at(n-D))}</b>`,D,-D);
+};
+
+function panel(c,w,top,h,list,from,len,mark){
+  let lo=Infinity,hi=-Infinity;const a=Math.max(0,Math.floor(from)),b=Math.min(x.length,Math.ceil(from+len)+1);
+  for(const[d]of list){const[p,q]=range(d,a,b);lo=Math.min(lo,p);hi=Math.max(hi,q)}
+  if(lo>hi)return;const pad=(hi-lo)*.15||1;lo-=pad;hi+=pad;
+  const X=i=>(i-from)/len*w,Y=v=>top+h-(v-lo)/(hi-lo)*h,ink=getComputedStyle(document.body).color;
+  if(mark){c.fillStyle='rgba(232,137,12,.25)';c.fillRect(X(mark[0]-.5),top,(mark[1]-mark[0]+1)/len*w,h)}
+  c.font='11px ui-monospace,monospace';c.fillStyle=ink;c.strokeStyle=ink;c.lineWidth=1;c.textAlign='left';
+  for(let k=0;k<5;k++){const v=lo+(hi-lo)*k/4;c.globalAlpha=.15;c.beginPath();c.moveTo(0,Y(v));c.lineTo(w,Y(v));c.stroke();c.globalAlpha=1;c.fillText(num(v),3,Y(v)-2)}
+  list.forEach(([d,col,label],j)=>{
+    c.strokeStyle=c.fillStyle=col;c.lineWidth=1.5;c.textAlign='left';c.fillText(label,70+j*190,top+12);c.beginPath();
+    const spp=len/w,e=Math.min(b,d.length);
+    if(spp>2)for(let p=0;p<w;p++){const i=Math.max(0,Math.floor(from+p*spp)),k=Math.min(e,Math.ceil(from+(p+1)*spp));if(i<k){const[m,M]=range(d,i,k);c.lineTo(p,Y(m));c.lineTo(p,Y(M))}}
+    else for(let i=a;i<e;i++)c.lineTo(X(i),Y(d[i]));
+    c.stroke();
+    const px=w/len;
+    if(px>=8)for(let i=a;i<e;i++){c.beginPath();c.arc(X(i),Y(d[i]),3,0,7);c.fill();if(px>=45){c.textAlign='center';c.fillText(num(d[i]),X(i),Y(d[i])+(j?16:-8));c.fillText('n='+i,X(i),top+h-3)}}
+  });
+}
+const BLUE='#1d7fe0',RED='#e8590c';
+function draw(){
+  const k=devicePixelRatio||1;g.setTransform(k,0,0,k,0,0);g.clearRect(0,0,W,H);g.fillStyle=getComputedStyle(document.body).getPropertyValue('--bg');g.fillRect(0,0,W,H);
+  const o=[x,BLUE,'Original'],r=y&&[y,RED,'Result'],P=!y?[[o]]:$('over').checked?[[o,r]]:[[o],[r]],h=(H-18)/P.length;
+  P.forEach((l,i)=>panel(g,W,i*h+2,h-6,l,v0,span,region));
+  g.fillStyle=getComputedStyle(document.body).color;g.textAlign='center';
+  for(let i=1;i<6;i++){const n=v0+span*i/6;g.fillText(num(n/fs)+' s',W*i/6,H-4)}
+}
+function view(start,len){span=clamp(len,4,x.length);v0=clamp(start,-.5,Math.max(-.5,x.length-span-.5));draw()}
+const zoom=(f,p=W/2)=>view(v0+p/W*span*(1-f),span*f);
+$('zin').onclick=()=>zoom(.5);$('zout').onclick=()=>zoom(2);$('fit').onclick=()=>view(0,x.length);$('deep').onclick=()=>zoom(W/60/span);$('over').onchange=draw;
+const pts=new Map(),px=e=>e.clientX-cv.getBoundingClientRect().left,idx=p=>clamp(Math.round(v0+p/W*span),0,x.length-1);
+let anchor=null;
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0015),px(e))};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,px(e));if(picking){anchor=idx(px(e));region=[anchor,anchor];draw()}};
+cv.onpointermove=e=>{
+  const p=px(e),old=pts.get(e.pointerId),n=idx(p);
+  say(`n ${n} | t ${num(n/fs)} s | original ${num(x[n])}${y?' | result '+num(y[n]):''}${region?` | region ${region[0]}–${region[1]}`:''}`);
+  if(old===undefined)return;
+  if(anchor!==null){const m=clamp(n,anchor-199,anchor+199);region=[Math.min(anchor,m),Math.max(anchor,m)];draw()}
+  else if(pts.size==2){const q=[...pts].find(a=>a[0]!=e.pointerId)[1];zoom(clamp(Math.abs(old-q)/(Math.abs(p-q)||1),.8,1.25),(p+q)/2)}
+  else view(v0-(p-old)/W*span,span);
+  pts.set(e.pointerId,p);
+};
+cv.onpointerup=cv.onpointercancel=e=>{pts.delete(e.pointerId);if(anchor!==null){anchor=null;picking=false;$('pick').classList.remove('on')}};
+$('pick').onclick=()=>{picking=true;$('pick').classList.add('on');say('Drag across up to 200 samples.')};
+
+let n=0,timer=0,R=null;
+function frame(){
+  if(n>R[1]){stop();return}
+  const c=$('ac'),k=c.getContext('2d'),w=c.width=c.clientWidth,h=c.height=240,a=Math.max(0,R[0]-Math.min(200,Math.abs(last.lo))),len=R[1]-a+1+Math.min(200,Math.abs(last.hi));
+  const win=[clamp(n-last.lo,0,x.length-1),clamp(n+last.hi,0,x.length-1)].sort((p,q)=>p-q);
+  const partial=y.slice(0,n+1);for(let i=0;i<R[0];i++)partial[i]=NaN;
+  panel(k,w,2,112,[[last.input,BLUE,'Input x']],a-.5,len,win);
+  panel(k,w,122,112,[[partial,RED,'Output y']],a-.5,len,[n,n]);
+  $('calc').innerHTML=`${last.name}<br>${last.ex(n)}`;n++;
+}
+function stop(){clearInterval(timer);timer=0;$('play').textContent='Play'}
+function run(){stop();if(n>R[1])n=R[0];$('play').textContent='Pause';frame();timer=setInterval(frame,1000/val('speed'))}
+$('show').onclick=()=>{
+  if(!y){say('Apply a filter or operation first.');return}
+  const mid=Math.round(v0+span/2);R=region||[clamp(mid-8,0,x.length-1),clamp(mid+7,0,x.length-1)];region=R;draw();
+  n=R[0];$('anim').showModal();run();
+};
+$('play').onclick=()=>timer?stop():run();$('step').onclick=()=>{stop();frame()};$('restart').onclick=()=>{n=R[0];run()};$('speed').oninput=()=>timer&&run();$('close').onclick=()=>$('anim').close();$('anim').onclose=stop;
+
+let AC=null,node=null;
+function hush(){if(node){node.stop();node=null}}
+function sound(s){
+  hush();if(!s){say('There is no result yet.');return}
+  const rate=val('rate')*val('spd');if(!(rate>0)){say('Samples/s must be above 0.');return}
+  AC=AC||new AudioContext();AC.resume();
+  const N=Math.max(1,Math.floor(Math.min(60,s.length/rate)*AC.sampleRate)),buf=AC.createBuffer(1,N,AC.sampleRate),d=buf.getChannelData(0);
+  let mean=0;for(const v of s)mean+=v/s.length;const[lo,hi]=range(s),P=Math.max(hi-mean,mean-lo)||1;
+  for(let i=0;i<N;i++){const p=i*rate/AC.sampleRate,j=Math.min(s.length-1,p|0),k=Math.min(s.length-1,j+1);d[i]=.5*(s[j]+(s[k]-s[j])*(p-j)-mean)/P}
+  node=AC.createBufferSource();node.buffer=buf;node.loop=$('loop').checked;node.connect(AC.destination);node.start();
+  say(`Playing ${num(N/AC.sampleRate)} s at ${num(rate)} samples/s (volume normalised).`);
+}
+$('po').onclick=()=>sound(x);$('pr').onclick=()=>sound(y);$('stop').onclick=hush;
+function save(ext){
+  const s=y||x,txt=ext=='txt'?s.join('\n'):'time_s,value\n'+Array.from(s,(v,i)=>i/fs+','+v).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt]));a.download=(y?'result':'original')+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+$('dtxt').onclick=()=>save('txt');$('dcsv').onclick=()=>save('csv');
+new ResizeObserver(()=>{const k=devicePixelRatio||1,first=!W;W=$('stage').clientWidth;H=$('stage').clientHeight;cv.width=W*k;cv.height=H*k;if(first){gen();showKernel()}else draw()}).observe($('stage'));
+</script></body></html>
