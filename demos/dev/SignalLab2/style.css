@@ -1,0 +1,40 @@
+:root{color-scheme:light dark;--bg:#eef1f4;--panel:#fff;--ink:#17202a;--line:#c5ced8;--accent:#1d5fd1;--stage:#8a929c}
+@media(prefers-color-scheme:dark){:root{--bg:#171c23;--panel:#222933;--ink:#e6ebf1;--line:#3b4654;--accent:#76a9ff;--stage:#0f1318}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template-columns:1fr 320px;background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px;align-items:center}
+button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 9px}
+button{cursor:pointer}
+button.on,#apply{background:var(--accent);color:var(--panel);border-color:var(--accent)}
+#stage{flex:1;position:relative;background:var(--stage);min-height:300px}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#status{padding:7px 10px;font-variant-numeric:tabular-nums;min-height:34px}
+aside{background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto}
+h2{font-size:15px;margin:0 0 10px}
+label{display:block;margin:8px 0}
+label.c{display:flex;gap:6px;align-items:center}
+select{width:100%}
+#kernel{display:grid;gap:3px;margin:10px 0}
+#kernel input{width:100%;min-width:0;text-align:center;padding:4px 1px}
+.two{display:flex;gap:8px}.two input{width:100%}
+@media(max-width:760px){body{display:block}main{height:70vh}}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;max-width:96vw;max-height:94vh}
+.views{display:flex;flex-wrap:wrap;gap:18px;align-items:flex-start}
+.mx{display:grid;gap:1px;margin-top:4px}
+.mx span{width:30px;height:30px;display:grid;place-items:center;font-size:10px;border:1px solid var(--line)}
+.mx span.win{border:2px solid var(--accent);font-weight:700}
+.mx span.mid{outline:3px solid #e8890c;outline-offset:-3px}
+#calc{font:13px/1.6 ui-monospace,monospace;min-height:11em;max-width:640px;overflow-wrap:anywhere}
+#anim select{width:auto}
+#hist{position:static;width:100%;height:200px;border:1px solid var(--line);cursor:crosshair}
+h2{margin-top:18px}
+#th{width:100%}
+#pick.on{background:var(--accent);color:var(--panel)}
+:root{--c2:#e8590c}
+.bar select,.bar input[type=number]{width:90px}
+#kernel{grid-template-columns:repeat(7,1fr)}
+#ac{position:static;width:min(640px,88vw);height:240px}
+aside h2:first-child{margin-top:0}
+#q{padding:0;list-style:none}#q li{display:flex;gap:3px;align-items:center;margin:4px 0}#q button{padding:2px 7px}#q .n{flex:1;text-align:left}#q .sel .n{outline:2px solid var(--accent)}#fp input,#opp input{width:100%}
